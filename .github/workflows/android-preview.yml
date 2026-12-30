@@ -44,6 +44,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify EAS credentials
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::缺少 EXPO_TOKEN secret。请在 https://expo.dev/settings/access-tokens 生成 Access Token，"
+            echo "::error::然后到仓库 Settings → Secrets and variables → Actions 新建 secret：EXPO_TOKEN。"
+            exit 1
+          fi
+          npx --yes eas-cli@latest whoami
+
       - name: Build Android APK locally
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
