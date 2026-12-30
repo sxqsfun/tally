@@ -4,7 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: GitHub Actions run ID containing tally-0.14.1-apk
+        description: GitHub Actions run ID containing the APK artifact
+        required: true
+      version:
+        description: Version to release, e.g. 0.15.0
         required: true
 
 permissions:
@@ -21,20 +24,23 @@ jobs:
       - name: Download APK artifact
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          VERSION: ${{ inputs.version }}
         run: |
-          gh run download "${{ inputs.run_id }}" \
-            --repo "${{ github.repository }}" \
-            --name tally-0.14.1-apk \
+          gh run download "$RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name "tally-$VERSION-apk" \
             --dir apk
-          test -f apk/tally-0.14.1.apk
+          test -f "apk/tally-$VERSION.apk"
 
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
         run: |
-          gh release create v0.14.1 \
-            --repo "${{ github.repository }}" \
+          gh release create "v$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
             --draft \
-            --title "Tally v0.14.1" \
-            --notes-file .github/release-notes/v0.14.1.md \
-            apk/tally-0.14.1.apk
+            --title "Tally v$VERSION" \
+            --notes-file ".github/release-notes/v$VERSION.md" \
+            "apk/tally-$VERSION.apk"
