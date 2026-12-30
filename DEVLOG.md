@@ -20,6 +20,7 @@
 - 仅改动选择器里的时分，不触碰原始秒数。
 - 计时中或存在待保存记录时加号按钮置灰不可点，避免与正在进行的计时冲突。
 - 新增 `src/utils/confirm.ts` 的 `confirmAction()`：跨平台确认框，web 走 `window.confirm`、原生走 `Alert`。修复 react-native-web 上 `Alert.alert` 是空实现导致「丢弃」点了没反应的问题；记录窗口的丢弃确认、计划删除确认、断开同步确认都改用它。
+- CI：APK 改用 GitHub Actions 的 `expo prebuild` + `./gradlew assembleRelease` 构建（不依赖 EAS 账号/EXPO_TOKEN），push `main` 自动触发，产物为 artifact `tally-<version>-apk`；签名沿用 Expo 模板自带的调试证书，跨版本可覆盖安装。
 - 计时页右上角改为与「周计划」卡片同款的「+ 添加」胶囊按钮（高 32、字号 12/600、pill 圆角、`colors.surface` 底色），风格与计划页统一；计时中或待保存时降到 40% 透明度禁用。
 
 ## v0.14.1 — 2026-11-24
