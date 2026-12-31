@@ -1,17 +1,20 @@
-name: Publish release from build artifact
+name: Publish release
 
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
-      run_id:
-        description: GitHub Actions run ID containing the APK artifact
-        required: true
       version:
         description: Version to release, e.g. 0.15.0
         required: true
 
 permissions:
   contents: write
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -20,27 +23,81 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version and commit
+        id: vars
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Find APK build run for this commit
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID=$(gh run list \
+            --repo "$GITHUB_REPOSITORY" \
+            --workflow android-preview.yml \
+            --commit "${{ steps.vars.outputs.commit }}" \
+            --limit 20 \
+            --json databaseId,conclusion \
+            --jq '[.[] | select(.conclusion == "success")][0].databaseId')
+          if [ -z "$RUN_ID" ] || [ "$RUN_ID" = "null" ]; then
+            echo "::error::没有找到该提交 (${{ steps.vars.outputs.commit }}) 上成功的 APK 构建，请先等 Android APK 工作流跑完。"
+            exit 1
+          fi
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "using run $RUN_ID"
 
       - name: Download APK artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id }}
-          VERSION: ${{ inputs.version }}
+          RUN_ID: ${{ steps.run.outputs.run_id }}
+          VERSION: ${{ steps.vars.outputs.version }}
         run: |
           gh run download "$RUN_ID" \
             --repo "$GITHUB_REPOSITORY" \
             --name "tally-$VERSION-apk" \
             --dir apk
-          test -f "apk/tally-$VERSION.apk"
+          ls -l "apk/tally-$VERSION.apk"
 
-      - name: Create draft release
+      - name: Build release notes
+        env:
+          VERSION: ${{ steps.vars.outputs.version }}
+        run: |
+          APK="apk/tally-$VERSION.apk"
+          SIZE=$(stat -c%s "$APK")
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          MIB=$(awk -v s="$SIZE" 'BEGIN { printf "%.2f", s / 1048576 }')
+          NOTES="release-notes.md"
+          cat ".github/release-notes/v$VERSION.md" > "$NOTES"
+          {
+            echo ""
+            echo "- 安装包大小：${SIZE} 字节（${MIB} MiB）"
+            echo "- SHA-256：\`${SHA}\`"
+          } >> "$NOTES"
+          cat "$NOTES"
+          {
+            echo "### 发布 v$VERSION"
+            echo "- run: ${{ steps.run.outputs.run_id }}"
+            echo "- size: $SIZE"
+            echo "- sha256: \`$SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.vars.outputs.version }}
         run: |
           gh release create "v$VERSION" \
             --repo "$GITHUB_REPOSITORY" \
-            --draft \
             --title "Tally v$VERSION" \
-            --notes-file ".github/release-notes/v$VERSION.md" \
+            --notes-file release-notes.md \
             "apk/tally-$VERSION.apk"
